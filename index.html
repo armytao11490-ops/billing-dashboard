@@ -1,0 +1,1582 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ระบบวิเคราะห์ปัญหาการเรียกเก็บค่ารักษาพยาบาล v3.2</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Sarabun', sans-serif; }
+    .hidden-el { display: none !important; }
+
+    /* ตั้งค่าหน้ากระดาษ A4 ให้พอดี 1 แผ่นอัตโนมัติ */
+    @page {
+      size: A4 portrait;
+      margin: 8mm 10mm;
+    }
+
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      #lockScreen,
+      #mainApp {
+        display: none !important;
+      }
+      #printReportArea {
+        display: block !important;
+      }
+      .print-avoid-break {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- ====================================================================== -->
+  <!-- หน้าจอล็อกรหัสผ่าน (ไม่มีปุ่มเปิด/ปิดการมองเห็นรหัส) -->
+  <!-- ====================================================================== -->
+  <div id="lockScreen" class="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+      <div class="bg-slate-800 px-6 py-6 text-center text-white">
+        <div class="w-14 h-14 bg-sky-500/20 border border-sky-400/40 rounded-2xl flex items-center justify-center mx-auto mb-3 text-2xl">
+          🔒
+        </div>
+        <h1 class="text-lg font-bold">ระบบวิเคราะห์ปัญหาการเรียกเก็บค่ารักษา</h1>
+        <p class="text-xs text-slate-300 mt-1" id="lockUnitName"></p>
+        <div class="inline-flex items-center gap-1.5 mt-3 px-3 py-1 rounded-full bg-slate-700 text-sky-300 text-xs font-mono">
+          เฉพาะเจ้าหน้าที่ที่ได้รับรหัสผ่านเท่านั้น
+        </div>
+      </div>
+
+      <form id="loginForm" class="p-6 space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">รหัสผ่านเข้าใช้งานระบบ</label>
+          <input
+            type="password"
+            id="passcodeInput"
+            autocomplete="off"
+            autofocus
+            placeholder="กรอกรหัสผ่าน..."
+            class="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+          <p id="authError" class="hidden-el text-xs text-rose-600 mt-1.5"></p>
+        </div>
+
+        <button
+          type="submit"
+          id="loginBtn"
+          class="w-full bg-sky-600 hover:bg-sky-700 disabled:bg-sky-400 text-white font-medium text-sm py-2.5 rounded-xl shadow-sm transition"
+        >
+          เข้าสู่ระบบ
+        </button>
+
+        <div class="text-center text-[11px] text-slate-400 pt-2 border-t border-slate-100">
+          พัฒนาและออกแบบระบบโดย: <strong class="text-slate-600" id="lockDevCredit"></strong>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- หน้าหลักของโปรแกรม (MAIN APPLICATION v3.2) -->
+  <!-- ====================================================================== -->
+  <div id="mainApp" class="hidden-el min-h-screen flex flex-col">
+    <!-- Header -->
+    <header class="bg-slate-900 text-white shadow-md">
+      <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-xl md:text-2xl font-bold">📊 ระบบตรวจจับและวิเคราะห์ปัญหาการเรียกเก็บค่ารักษาพยาบาล v3.2</h1>
+            <span id="headerUnitBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-mono"></span>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs">
+              ☁️ Google Sheets
+            </span>
+          </div>
+          <p id="headerSubtitle" class="text-slate-300 text-sm mt-0.5"></p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="printA4Report()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-2 rounded-lg shadow-sm transition">
+            🖨️ พิมพ์รายงาน A4 (PDF)
+          </button>
+          <button onclick="refreshFromCloud()" id="refreshBtn" class="bg-sky-700 hover:bg-sky-600 text-white text-xs font-medium px-3 py-2 rounded-lg transition">
+            🔄 รีเฟรช
+          </button>
+          <button onclick="exportCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-3 py-2 rounded-lg transition">
+            📥 Export Excel (CSV)
+          </button>
+          <button onclick="exportJSON()" class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-medium px-3 py-2 rounded-lg transition">
+            💾 สำรอง (JSON)
+          </button>
+          <label class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-medium px-3 py-2 rounded-lg cursor-pointer transition">
+            📂 นำเข้า (JSON)
+            <input type="file" id="importJsonInput" accept=".json" class="hidden" onchange="importJSON(event)" />
+          </label>
+          <button onclick="logout()" class="bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-medium px-3 py-2 rounded-lg transition">
+            🔒 ออกจากระบบ
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="max-w-7xl mx-auto px-4 flex gap-1 overflow-x-auto border-t border-slate-800 pt-2">
+        <button data-tab="dashboard" onclick="switchTab('dashboard')" class="tab-btn px-4 py-2.5 text-sm font-medium rounded-t-lg whitespace-nowrap transition">
+          📈 แดชบอร์ดผู้บริหาร
+        </button>
+        <button data-tab="add" onclick="switchTab('add')" class="tab-btn px-4 py-2.5 text-sm font-medium rounded-t-lg whitespace-nowrap transition">
+          ➕ บันทึกปัญหาใหม่
+        </button>
+        <button data-tab="logs" onclick="switchTab('logs')" class="tab-btn px-4 py-2.5 text-sm font-medium rounded-t-lg whitespace-nowrap transition">
+          🔍 รายการทั้งหมด & ค้นหา (<span id="totalRecordsCount">0</span>)
+        </button>
+        <button data-tab="catalog" onclick="switchTab('catalog')" class="tab-btn px-4 py-2.5 text-sm font-medium rounded-t-lg whitespace-nowrap transition">
+          🗂️ จัดการฐานข้อมูลปัญหา (Dropdown)
+        </button>
+      </div>
+    </header>
+
+    <main class="max-w-7xl w-full mx-auto px-4 mt-6 flex-1">
+      <!-- Sync Status Bar -->
+      <div id="syncStatusBar" class="hidden-el mb-4 text-xs text-emerald-700 font-medium"></div>
+
+      <!-- Global Filter Bar -->
+      <div id="globalFilterBar" class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="text-sm font-medium text-slate-600">ตัวกรอง:</span>
+          <select id="filterMonth" onchange="renderAll()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"></select>
+          <select id="filterScheme" onchange="renderAll()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"></select>
+          <select id="filterDepartment" onchange="renderAll()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"></select>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="printA4Report()" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-sm font-medium px-3.5 py-1.5 rounded-lg transition">
+            🖨️ พิมพ์รายงาน A4
+          </button>
+          <button onclick="switchTab('add')" class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium px-3.5 py-1.5 rounded-lg transition">
+            ➕ บันทึกปัญหาใหม่
+          </button>
+        </div>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- TAB 1: EXECUTIVE DASHBOARD -->
+      <!-- ================================================================ -->
+      <section id="tab-dashboard" class="space-y-6">
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <div class="text-slate-500 text-sm">จำนวนปัญหาที่พบทั้งหมด</div>
+            <div class="text-3xl font-bold text-slate-900 mt-2"><span id="kpiTotal">0</span> <span class="text-base font-normal text-slate-500">เคส</span></div>
+            <div id="kpiPeriod" class="text-xs text-slate-500 mt-1"></div>
+          </div>
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <div class="text-slate-500 text-sm">มูลค่าผลกระทบทางการเงิน</div>
+            <div class="text-3xl font-bold text-rose-600 mt-2"><span id="kpiAmount">0</span> <span class="text-base font-normal text-slate-500">บาท</span></div>
+            <div class="text-xs text-slate-500 mt-1">ยอดค่ารักษาที่ติดขัด/รอแก้ไข</div>
+          </div>
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <div class="text-slate-500 text-sm">อัตราการแก้ไขสำเร็จ</div>
+            <div class="text-3xl font-bold text-emerald-600 mt-2"><span id="kpiRate">0</span>%</div>
+            <div id="kpiResolvedSub" class="text-xs text-slate-500 mt-1"></div>
+          </div>
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <div class="text-slate-500 text-sm">เคสคงค้าง / รอดำเนินการ</div>
+            <div class="text-3xl font-bold text-amber-600 mt-2"><span id="kpiPending">0</span> <span class="text-base font-normal text-slate-500">เคส</span></div>
+            <div class="text-xs text-slate-500 mt-1">ต้องติดตามปิดเคสภายในรอบเดือน</div>
+          </div>
+        </div>
+
+        <!-- 12-Month Trend Chart -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+          <h2 class="text-base font-bold text-slate-800">📈 แนวโน้มปัญหาและมูลค่าผลกระทบย้อนหลัง 12 เดือน (Monthly Trend)</h2>
+          <p class="text-xs text-slate-500 mt-0.5 mb-4">แสดงภาพรวมรายเดือนย้อนหลัง 12 เดือนตามตัวกรองสิทธิ์และแผนกที่เลือก</p>
+          <div class="h-72 relative">
+            <canvas id="trendChartCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- Scheme Bar + Status Doughnut -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <h2 class="text-base font-bold text-slate-800 mb-4">จำนวนปัญหาแยกตามสิทธิ์การรักษา (10 สิทธิ์)</h2>
+            <div class="h-72 relative">
+              <canvas id="schemeChartCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <h2 class="text-base font-bold text-slate-800 mb-4">สัดส่วนสถานะการแก้ไข</h2>
+            <div class="h-72 relative flex items-center justify-center">
+              <canvas id="statusChartCanvas"></canvas>
+              <div id="statusEmptyMsg" class="hidden-el text-slate-400 text-sm">ยังไม่มีข้อมูลในช่วงเวลาที่เลือก</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Department Breakdown + Top 5 Issues + Auto Summary -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <h2 class="text-base font-bold text-slate-800 mb-4">🏥 แยกตามแผนก / จุดบริการที่เกี่ยวข้อง</h2>
+            <div id="deptBreakdownList" class="space-y-3"></div>
+          </div>
+
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <h2 class="text-base font-bold text-slate-800 mb-4">🔥 Top 5 ปัญหาที่พบบ่อยที่สุด</h2>
+            <div id="topIssuesList" class="space-y-2.5"></div>
+          </div>
+
+          <div class="bg-slate-900 text-white p-5 rounded-xl shadow-sm flex flex-col justify-between">
+            <div>
+              <h2 class="text-base font-bold text-sky-300 mb-3">📋 ข้อความสรุปรายงานผู้บริหาร (Auto Summary)</h2>
+              <pre id="execSummaryBox" class="text-xs leading-relaxed text-slate-200 whitespace-pre-wrap font-sans bg-slate-800 p-3.5 rounded-lg border border-slate-700"></pre>
+            </div>
+            <div class="mt-4 space-y-2">
+              <button id="copySummaryBtn" onclick="copySummary()" class="w-full bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium py-2.5 rounded-lg transition">
+                📋 คัดลอกสรุปส่งรายงาน (LINE / เอกสาร)
+              </button>
+              <button onclick="printA4Report()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium py-2 rounded-lg transition">
+                🖨️ พิมพ์รายงาน A4 เสนอผู้บริหาร
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- TAB 2: ADD NEW ISSUE -->
+      <!-- ================================================================ -->
+      <section id="tab-add" class="hidden-el max-w-3xl mx-auto bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+        <h2 class="text-lg font-bold text-slate-800 mb-1">➕ บันทึกปัญหาการเรียกเก็บค่ารักษาพยาบาล</h2>
+        <p class="text-sm text-slate-500 mb-6">ข้อมูลที่บันทึกจะถูกส่งเก็บลง Google Sheets กลางทันที</p>
+
+        <div id="saveSuccessAlert" class="hidden-el mb-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg text-sm">
+          ✅ บันทึกข้อมูลเรียบร้อยแล้ว! อัปเดตเข้าสู่ Dashboard และ Google Sheets ทันที
+        </div>
+
+        <form id="addRecordForm" class="space-y-5">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">วันที่พบปัญหา *</label>
+              <input type="date" id="formDate" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">สิทธิ์การรักษา *</label>
+              <select id="formScheme" onchange="onFormSchemeChange()" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"></select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">แผนก / จุดบริการที่เกี่ยวข้อง *</label>
+              <select id="formDepartment" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"></select>
+            </div>
+          </div>
+
+          <div id="issueDropdownWrapper" class="relative">
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-sm font-medium text-slate-700">ปัญหาที่พบ (พิมพ์ค้นหาหรือคลิกเลือกจาก Dropdown) *</label>
+              <label class="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                <input type="checkbox" id="searchAllSchemes" onchange="renderIssueDropdown()" class="rounded text-sky-600" />
+                ค้นหาข้ามทุกสิทธิ์ (10 สิทธิ์)
+              </label>
+            </div>
+            <div class="relative">
+              <input
+                type="text"
+                id="issueSearchInput"
+                autocomplete="off"
+                placeholder="พิมพ์คำค้นหา เช่น Authen, ติด C, กท.44, พ.ร.บ., CSOP, หนังสือส่งตัว..."
+                onfocus="openIssueDropdown()"
+                oninput="renderIssueDropdown()"
+                class="w-full border border-slate-300 rounded-lg pl-3 pr-14 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+              <button type="button" onclick="clearIssueInput()" class="absolute right-8 top-2 text-slate-400 hover:text-slate-600 text-sm px-1">✕</button>
+              <button type="button" onclick="toggleIssueDropdown()" class="absolute right-2 top-2 text-slate-400 hover:text-slate-600 text-sm px-1">▾</button>
+            </div>
+            <div id="issueDropdownMenu" class="hidden-el absolute z-20 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-y-auto"></div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">ช่องทาง / ระบบที่เกี่ยวข้อง</label>
+              <select id="formChannel" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"></select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">HN / เลขที่อ้างอิง (ถ้ามี)</label>
+              <input type="text" id="formHn" placeholder="เช่น 69-00123" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">มูลค่าผลกระทบ (บาท)</label>
+              <input type="number" id="formAmount" min="0" placeholder="0" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">สถานะการดำเนินการ</label>
+              <select id="formStatus" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                <option value="รอตรวจสอบ">รอตรวจสอบ</option>
+                <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
+                <option value="แก้ไขแล้ว">แก้ไขแล้ว</option>
+              </select>
+            </div>
+            <div class="md:col-span-2">
+              <label class="block text-sm font-medium text-slate-700 mb-1">รายละเอียดเพิ่มเติม / แนวทางแก้ไข</label>
+              <input type="text" id="formNote" placeholder="ระบุสาเหตุเพิ่มเติม หรือการประสานงานที่ได้ดำเนินการแล้ว" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </div>
+          </div>
+
+          <div class="pt-2 flex justify-end gap-3">
+            <button type="button" onclick="switchTab('dashboard')" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition">
+              กลับหน้า Dashboard
+            </button>
+            <button type="submit" id="submitRecordBtn" class="px-6 py-2 bg-sky-600 hover:bg-sky-700 disabled:bg-sky-400 text-white text-sm font-medium rounded-lg shadow-sm transition">
+              บันทึกข้อมูลปัญหา
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- TAB 3: SEARCHABLE LOG TABLE (ไม่มีปุ่มลบและไม่มีปุ่มล้างข้อมูล) -->
+      <!-- ================================================================ -->
+      <section id="tab-logs" class="hidden-el bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <input
+            type="text"
+            id="tableSearchInput"
+            oninput="renderLogsTable()"
+            placeholder="🔍 ค้นหาปัญหา, แผนก, HN, สิทธิ์, ระบบ หรือหมายเหตุ..."
+            class="flex-1 max-w-md border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="filterStatus" onchange="renderLogsTable()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white">
+              <option value="ALL">ทุกสถานะ</option>
+              <option value="รอตรวจสอบ">รอตรวจสอบ</option>
+              <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
+              <option value="แก้ไขแล้ว">แก้ไขแล้ว</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+              <tr>
+                <th class="px-4 py-3">วันที่ / HN</th>
+                <th class="px-4 py-3">สิทธิ์การรักษา</th>
+                <th class="px-4 py-3">แผนก / จุดบริการ</th>
+                <th class="px-4 py-3">ปัญหาที่พบ & รายละเอียด</th>
+                <th class="px-4 py-3 text-right">มูลค่า (บาท)</th>
+                <th class="px-4 py-3">สถานะ</th>
+              </tr>
+            </thead>
+            <tbody id="logsTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- TAB 4: MANAGE ISSUE CATALOG -->
+      <!-- ================================================================ -->
+      <section id="tab-catalog" class="hidden-el grid grid-cols-1 lg:grid-cols-4 gap-6">
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-1.5">
+          <h3 class="text-sm font-bold text-slate-700 px-2 pb-2 border-b border-slate-100">เลือกสิทธิ์เพื่อแก้ไขรายการปัญหา (10 สิทธิ์)</h3>
+          <div id="catalogSchemeList" class="space-y-1"></div>
+        </div>
+
+        <div class="lg:col-span-3 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+          <h2 id="catalogTitle" class="text-base font-bold text-slate-800 mb-1"></h2>
+          <p class="text-xs text-slate-500 mb-4">รายการที่เพิ่มหรือลบจะถูกบันทึกไปยังแท็บ Catalog ใน Google Sheets ทันที</p>
+
+          <form id="addCatalogForm" class="flex gap-2 mb-5">
+            <input
+              type="text"
+              id="newCatalogInput"
+              placeholder="พิมพ์หัวข้อปัญหาใหม่ที่ต้องการเพิ่มเข้า Dropdown..."
+              class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+            />
+            <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium px-4 py-2 rounded-lg shrink-0 transition">
+              + เพิ่มปัญหา
+            </button>
+          </form>
+
+          <div id="catalogItemsList" class="space-y-2"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer เครดิตผู้พัฒนา -->
+    <footer class="max-w-7xl w-full mx-auto px-4 mt-10 pb-8 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+      <span id="footerUnitInfo"></span>
+      <span>พัฒนาและออกแบบระบบโดย: <strong class="text-slate-600" id="footerDevCredit"></strong></span>
+    </footer>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- เอกสารรายงาน A4 สำหรับพิมพ์เสนอผู้บริหาร -->
+  <!-- ====================================================================== -->
+  <div id="printReportArea" class="hidden-el bg-white text-slate-900"></div>
+
+  <!-- ====================================================================== -->
+  <!-- JAVASCRIPT LOGIC & GOOGLE SHEETS API -->
+  <!-- ====================================================================== -->
+  <script>
+    const APP_CONFIG = {
+      apiUrl: 'https://script.google.com/macros/s/AKfycbyHvxaU_cesa32gaoqUgEUoNTwB0G_XcBOe0mt2kdjpbQ93yj_EwqqHg8gBSS3MCdU/exec',
+      unitCode: 'UNIT-11490',
+      unitName: 'ศูนย์เก็บเงินรายได้ / งานประกันสุขภาพ',
+      developerCredit: 'จ่าUC'
+    };
+
+    const SCHEMES = [
+      { id: 'CGD', name: 'สิทธิ์กรมบัญชีกลาง', short: 'กรมบัญชีกลาง', color: '#2563eb' },
+      { id: 'LGO', name: 'สิทธิ์ อปท.', short: 'อปท.', color: '#0891b2' },
+      { id: 'BMA', name: 'สิทธิ์ กทม.', short: 'กทม.', color: '#16a34a' },
+      { id: 'BMTA', name: 'สิทธิ์ ขสมก.', short: 'ขสมก.', color: '#d97706' },
+      { id: 'SRT', name: 'สิทธิ์การรถไฟแห่งประเทศไทย', short: 'รฟท.', color: '#dc2626' },
+      { id: 'CASH', name: 'สิทธิ์ชำระเงินสด', short: 'ชำระเงินสด', color: '#475569' },
+      { id: 'SSS', name: 'สิทธิ์ประกันสังคม', short: 'ประกันสังคม', color: '#7c3aed' },
+      { id: 'UC', name: 'สิทธิหลักประกันสุขภาพถ้วนหน้า', short: 'บัตรทอง (UC)', color: '#ea580c' },
+      { id: 'PRB', name: 'สิทธิ์ พ.ร.บ. คุ้มครองผู้ประสบภัยจากรถ', short: 'พ.ร.บ.', color: '#e11d48' },
+      { id: 'WCF', name: 'สิทธิ์กองทุนเงินทดแทน', short: 'กองทุนทดแทน', color: '#0d9488' }
+    ];
+
+    const DEPARTMENTS = [
+      'จุดลงทะเบียน / ตรวจสอบสิทธิ์',
+      'ห้องตรวจผู้ป่วยนอก (OPD)',
+      'ห้องฉุกเฉิน (ER)',
+      'หอผู้ป่วยใน (IPD)',
+      'กลุ่มงานเภสัชกรรม / ห้องยา',
+      'ห้องปฏิบัติการ (Lab) / รังสี (X-Ray)',
+      'กายภาพบำบัด / ทันตกรรม / หัตถการพิเศษ',
+      'กระบวนการสรุปเวชระเบียน / Coding',
+      'ศูนย์เก็บเงินรายได้ / งานประกันสุขภาพ',
+      'การเงิน / จุดรับชำระเงิน',
+      'ระบบสารสนเทศ (HIS / IT / API)',
+      'หน่วยงานภายนอก / ต้นสังกัดผู้ป่วย'
+    ];
+
+    const CHANNELS = [
+      'e-Claim / FDH',
+      'CSOP (ผู้ป่วยนอก)',
+      'CIPN (ผู้ป่วยใน)',
+      'ระบบ บ.กลางฯ (พ.ร.บ. e-Claim)',
+      'วางบิล / เรียกเก็บต้นสังกัด-กองทุน',
+      'จุดลงทะเบียน / ตรวจสอบสิทธิ์',
+      'การเงิน / รับชำระเงินหน้าเคาน์เตอร์',
+      'ระบบเวชระเบียน / สรุปชาร์ต',
+      'อื่นๆ'
+    ];
+
+    const INITIAL_ISSUE_CATALOG = {
+      CGD: [
+        'ส่งเบิก CSOP ไม่ผ่าน / ติด Error รหัสยา TMT หรือรายการไม่ตรงเกณฑ์กรมบัญชีกลาง',
+        'ส่งเบิก CIPN (ผู้ป่วยใน) ติด C / รหัสโรค ICD-10 หรือหัตถการ ICD-9-CM ไม่สอดคล้อง',
+        'ระบบยืนยันตัวตน/สแกนนิ้ว (EDC/ThaiID) ขัดข้อง หรือไม่ได้บันทึกเวลาสิ้นสุดบริการ',
+        'เบิกจ่ายตรงไม่ได้ (สิทธิถูกระงับชั่วคราว / รอปรับฐานข้อมูลบำนาญ / บุตรเกินเกณฑ์)',
+        'รายการยานอกบัญชียาหลักแห่งชาติ (NED) ขาดเอกสารรับรองเหตุผลการใช้ยา (DUE Form)',
+        'ค่าอวัยวะเทียม/อุปกรณ์บำบัดรักษา (เช่น กายอุปกรณ์/ไม้ค้ำยัน) ไม่ได้ Map รหัสเบิกจ่าย',
+        'ความล่าช้าในกระบวนการส่งต่อข้อมูลและสรุปชาร์ตเพื่อตั้งเบิกในระบบ',
+        'ส่วนเกินค่าห้อง/ค่าอาหาร หรือรายการเบิกไม่ได้ ไม่ได้รับการแจ้งจัดเก็บ ณ จุดบริการ'
+      ],
+      LGO: [
+        'สิทธิ์ อปท. ไม่อัปเดตในระบบตรวจสอบสิทธิ์ (ขึ้นสิทธิว่าง / ข้อมูลต้นสังกัดไม่เชื่อมโยง)',
+        'ส่งเบิกผ่านระบบ e-Claim / FDH ติด C (ขาดรหัสยืนยันตัวตน หรือข้อมูลประกอบไม่ครบ)',
+        'กรณีผู้ป่วยใน/หัตถการราคาสูง รอหนังสือรับรองสิทธิ์จากต้นสังกัด อปท.',
+        'รายการยา/เวชภัณฑ์ไม่ตรงตามเกณฑ์ประกาศจ่ายชดเชย อปท.',
+        'การตรวจสอบสิทธิ์ย้อนหลังพบการเปลี่ยนสังกัด/หมดสิทธิ์ ทำให้ไม่สามารถเรียกเก็บได้',
+        'ส่วนเกินสิทธิ์ที่ผู้ป่วยต้องชำระเองตกหล่นจากการจัดเก็บ'
+      ],
+      BMA: [
+        'ตรวจสอบสิทธิ์ในระบบ กทม. ไม่พบข้อมูล หรือสิทธิ์หมดอายุ',
+        'ส่งเบิกติด Error ข้อมูลการวินิจฉัยโรคไม่สอดคล้องกับรายการรักษาที่เรียกเก็บ',
+        'เอกสารประกอบการเบิกจ่าย (ใบรับรองแพทย์/ใบสรุปค่าใช้จ่าย) ไม่ครบถ้วนตามระเบียบ กทม.',
+        'รายการค่ารักษาเกินวงเงินหรือนอกเกณฑ์ที่ กทม. อนุญาตให้เบิกจ่าย',
+        'การตั้งหนี้และติดตามการโอนชำระหนี้ค้างรับจากต้นสังกัด กทม. ล่าช้า'
+      ],
+      BMTA: [
+        'ผู้ป่วยไม่มีหนังสือส่งตัว หรือหนังสือรับรองสิทธิ์จากต้นสังกัด ขสมก.',
+        'วงเงินค่ารักษาพยาบาลเกินเกณฑ์ที่ ขสมก. อนุมัติ (ต้องแยกใบเสร็จส่วนเกิน)',
+        'เอกสารวางบิลเรียกเก็บไม่ครบถ้วน (ขาดสำเนาบัตรพนักงาน/ใบแจ้งหนี้/ใบเสร็จรับรอง)',
+        'ข้อมูลสิทธิ์ของบุคคลในครอบครัวไม่ตรงกับทะเบียนประวัติ ขสมก.',
+        'การติดตามยอดโอนชำระหนี้ค้างรับจาก ขสมก. ล่าช้าเกินกำหนด'
+      ],
+      SRT: [
+        'ขาดหนังสือรับรองสิทธิ์การรักษาพยาบาลจากการรถไฟฯ (รฟท.) หรือหนังสือหมดอายุ',
+        'ข้อมูลญาติ/ผู้มีสิทธิ์ (บิดา มารดา คู่สมรส บุตร) ไม่ตรงกับฐานข้อมูล รฟท.',
+        'รายการค่าห้อง ค่าอาหาร หรือเวชภัณฑ์เกินอัตราที่ รฟท. กำหนด',
+        'เอกสารวางบิลเรียกเก็บถูกตีกลับ เนื่องจากรหัส/รายละเอียดไม่ตรงแบบฟอร์ม รฟท.',
+        'การประสานงานติดตามยอดชำระหนี้ค้างรับจาก รฟท. ล่าช้า'
+      ],
+      CASH: [
+        'ผู้ป่วยค้างชำระค่ารักษาพยาบาล / ขอผ่อนชำระ / ทำหนังสือรับสภาพหนี้',
+        'คีย์รายการค่ารักษาพยาบาลผิดพลาด (คีย์ซ้ำ / ตกหล่นรายการ / คิดราคาผิดอัตรา)',
+        'ผู้ป่วยขอเปลี่ยนสิทธิ์ย้อนหลัง (แจ้งชำระเงินสดตอนแรกแต่ภายหลังพบว่ามีสิทธิ์อื่น)',
+        'ออกใบเสร็จรับเงินผิดพลาด ต้องดำเนินการยกเลิกและออกใบเสร็จใหม่',
+        'ยอดรับชำระเงิน (เงินสด / QR Payment / บัตรเครดิต) ไม่ตรงกับรายงานปิดรอบประจำวัน',
+        'ผู้ป่วยหนีกลับก่อนชำระเงินค่ารักษาพยาบาล'
+      ],
+      SSS: [
+        'ส่งเบิกกรณีฉุกเฉิน (72 ชม.) หรืออุบัติเหตุ ติดเงื่อนไขเกณฑ์สำนักงานประกันสังคม',
+        'ขาดหนังสือส่งตัวจากโรงพยาบาลตามสิทธิ์ (กรณีส่งต่อรักษาต่อเนื่อง)',
+        'ระบบตรวจสอบสิทธิ์ประกันสังคมขัดข้อง หรือผู้ป่วยขาดส่งเงินสมทบ (สิทธิ์สิ้นสุด)',
+        'ส่งเบิกโรคค่าใช้จ่ายสูง (AdjRW >= 2) หรือหัตถการพิเศษ (ฟอกไต/ทันตกรรม/คลอด) เอกสารไม่ครบ',
+        'การเรียกเก็บตามจ่ายข้ามโรงพยาบาลคู่สัญญาถูกปฏิเสธหรือชำระล่าช้า'
+      ],
+      UC: [
+        'ไม่ได้ขอรหัสยืนยันตัวตน (Authen Code) หรือไม่ได้ทำรายการ "ปิดสิทธิ" ณ วันรับบริการ',
+        'ส่งเบิก e-Claim / Financial Data Hub (FDH) ติด C (ข้อมูลไม่ครบ/รหัสไม่ตรงโครงสร้าง)',
+        'กรณี OP Anywhere / นอกเขต ข้อมูลการคัดกรองไม่ครบหรือไม่ผ่านเกณฑ์การจ่ายชดเชย',
+        'กรณีฉุกเฉินวิกฤต (UCEP) ผลการประเมินไม่เข้าเกณฑ์สีแดง ต้องปรับเปลี่ยนช่องทางเรียกเก็บ',
+        'ส่งเบิกกองทุนเฉพาะ (เช่น UC HERO / บริการ PP / กายอุปกรณ์) ติดรหัส Map หรือเงื่อนไขกองทุน',
+        'ปัญหาการเรียกเก็บตามจ่ายข้ามโรงพยาบาลในจังหวัด/นอกเครือข่าย (ใบส่งตัว/อัตราเหมาจ่าย)',
+        'ข้อมูลการวินิจฉัยโรค (ICD-10) และหัตถการ (ICD-9-CM) ในระบบไม่สอดคล้องกับค่ารักษา',
+        'เกิดภาวะ "สิทธิว่าง" ณ วันรับบริการ ทำให้ส่งเบิกไม่ได้ทันที'
+      ],
+      PRB: [
+        'ส่งเบิกระบบ e-Claim (บ.กลางฯ) ติดขัด / เอกสาร พ.ร.บ. (กรมธรรม์/ทะเบียนรถ/ใบแจ้งความ) ไม่ครบ',
+        'ค่ารักษาเกินวงเงินค่าเสียหายเบื้องต้น (30,000 บาท) รอพิสูจน์ถูก-ผิด หรือส่งต่อสิทธิ์หลัก',
+        'รถไม่มี พ.ร.บ. หรือ พ.ร.บ. ขาดต่ออายุ (ต้องประสานกองทุนทดแทนผู้ประสบภัย / ปรับสิทธิ์)',
+        'บริษัทประกันภัยปฏิเสธจ่ายบางรายการ (ค่าห้องเกินเกณฑ์/เวชภัณฑ์ไม่เกี่ยวกับอุบัติเหตุ)',
+        'บันทึกการรักษาหรือใบรับรองแพทย์ไม่ได้ระบุสาเหตุจากอุบัติเหตุทางรถอย่างชัดเจน',
+        'การติดตามยอดโอนชำระหนี้ค้างรับจากบริษัทประกันภัยหรือ บ.กลางฯ ล่าช้าเกินกำหนด'
+      ],
+      WCF: [
+        'ขาดแบบแจ้งการประสบอันตราย (กท.44) หรือหนังสือส่งตัวจากนายจ้าง ทำให้ตั้งเบิกไม่ได้',
+        'นายจ้างไม่ได้ขึ้นทะเบียนกองทุนเงินทดแทน หรือข้อมูลลูกจ้างไม่ตรงกับฐานข้อมูล สปส.',
+        'ค่ารักษาพยาบาลเกินวงเงินเริ่มต้น ต้องทำเรื่องขออนุมัติขยายวงเงินตามหลักเกณฑ์กองทุนฯ',
+        'ใบรับรองแพทย์/บันทึกการรักษาไม่ยืนยันความเชื่อมโยงว่าบาดเจ็บจากการทำงาน',
+        'ส่งเบิกค่าฟื้นฟูสมรรถภาพ/กายอุปกรณ์ ติดเงื่อนไขเอกสารประกอบของกองทุนเงินทดแทน',
+        'การติดตามยอดโอนชำระหนี้ค้างรับจากสำนักงานประกันสังคม (กองทุนเงินทดแทน) ล่าช้า'
+      ]
+    };
+
+    const STATUS_COLORS = {
+      'รอตรวจสอบ': { color: '#ef4444', cls: 'bg-red-50 text-red-700 border-red-200' },
+      'กำลังดำเนินการ': { color: '#f59e0b', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+      'แก้ไขแล้ว': { color: '#10b981', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+    };
+
+    const THAI_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const THAI_MONTHS_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+
+    let accessKey = '';
+    let activeTab = 'dashboard';
+    let records = [];
+    let issueCatalog = JSON.parse(JSON.stringify(INITIAL_ISSUE_CATALOG));
+    let manageScheme = 'UC';
+    let charts = { trend: null, scheme: null, status: null };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (str) => String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    const todayStr = () => new Date().toISOString().split('T')[0];
+    const getScheme = (id) => SCHEMES.find((s) => s.id === id) || { id, name: id, short: id, color: '#64748b' };
+
+    function formatThaiMonth(yyyyMm) {
+      if (!yyyyMm || yyyyMm === 'ALL') return 'ทุกเดือน';
+      const [y, m] = yyyyMm.split('-').map(Number);
+      if (!y || !m) return yyyyMm;
+      return `${THAI_MONTHS[m - 1]} ${String(y + 543).slice(-2)}`;
+    }
+
+    function formatThaiMonthLong(yyyyMm) {
+      if (!yyyyMm || yyyyMm === 'ALL') return 'ทุกเดือนทั้งหมด';
+      const [y, m] = yyyyMm.split('-').map(Number);
+      if (!y || !m) return yyyyMm;
+      return `เดือน${THAI_MONTHS_FULL[m - 1]} พ.ศ. ${y + 543}`;
+    }
+
+    function formatThaiFullDate(dateObj = new Date()) {
+      const d = dateObj.getDate();
+      const m = THAI_MONTHS_FULL[dateObj.getMonth()];
+      const y = dateObj.getFullYear() + 543;
+      const hh = String(dateObj.getHours()).padStart(2, '0');
+      const mm = String(dateObj.getMinutes()).padStart(2, '0');
+      return `${d} ${m} ${y} เวลา ${hh}:${mm} น.`;
+    }
+
+    async function callCloudApi(key, payload) {
+      const res = await fetch(APP_CONFIG.apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ ...payload, key })
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
+      return data;
+    }
+
+    function showSyncStatus(msg, isError = false) {
+      const bar = $('syncStatusBar');
+      bar.textContent = msg;
+      bar.className = `mb-4 text-xs font-medium ${isError ? 'text-rose-600' : 'text-emerald-700'}`;
+      bar.classList.remove('hidden-el');
+      if (!isError) setTimeout(() => bar.classList.add('hidden-el'), 3500);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      $('lockUnitName').textContent = APP_CONFIG.unitName;
+      $('lockDevCredit').textContent = APP_CONFIG.developerCredit;
+      $('headerUnitBadge').textContent = APP_CONFIG.unitCode;
+      $('headerSubtitle').textContent = `${APP_CONFIG.unitName} | ครอบคลุม 10 สิทธิ์การรักษา แยกตามจุดบริการ & แนวโน้ม 12 เดือน`;
+      $('footerUnitInfo').textContent = `${APP_CONFIG.unitName} (รหัสหน่วยงาน: ${APP_CONFIG.unitCode})`;
+      $('footerDevCredit').textContent = APP_CONFIG.developerCredit;
+
+      $('filterScheme').innerHTML =
+        `<option value="ALL">ทุกสิทธิ์การรักษา (10 สิทธิ์)</option>` +
+        SCHEMES.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+
+      $('filterDepartment').innerHTML =
+        `<option value="ALL">ทุกแผนก / จุดบริการ</option>` +
+        DEPARTMENTS.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+
+      $('formScheme').innerHTML = SCHEMES.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+      $('formScheme').value = 'UC';
+
+      $('formDepartment').innerHTML = DEPARTMENTS.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+      $('formChannel').innerHTML = CHANNELS.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+      $('formDate').value = todayStr();
+
+      document.addEventListener('mousedown', (e) => {
+        if (!$('issueDropdownWrapper').contains(e.target)) {
+          $('issueDropdownMenu').classList.add('hidden-el');
+        }
+      });
+
+      $('loginForm').addEventListener('submit', handleLogin);
+      $('addRecordForm').addEventListener('submit', handleAddRecord);
+      $('addCatalogForm').addEventListener('submit', handleAddCatalogIssue);
+    });
+
+    // ========================================================================
+    // AUTHENTICATION
+    // ========================================================================
+    async function handleLogin(e) {
+      e.preventDefault();
+      const inputKey = $('passcodeInput').value.trim();
+      const errEl = $('authError');
+      const btn = $('loginBtn');
+
+      if (!inputKey) {
+        errEl.textContent = '⚠️ กรุณากรอกรหัสผ่าน';
+        errEl.classList.remove('hidden-el');
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'กำลังตรวจสอบรหัสผ่านกับฐานข้อมูล...';
+      errEl.classList.add('hidden-el');
+
+      try {
+        const data = await callCloudApi(inputKey, { action: 'list' });
+        accessKey = inputKey;
+        records = Array.isArray(data.records) ? data.records : [];
+        if (data.catalog && Object.keys(data.catalog).length > 0) {
+          issueCatalog = { ...INITIAL_ISSUE_CATALOG, ...data.catalog };
+        }
+        $('passcodeInput').value = '';
+        $('lockScreen').classList.add('hidden-el');
+        $('mainApp').classList.remove('hidden-el');
+        populateMonthFilter(todayStr().slice(0, 7));
+        switchTab('dashboard');
+        showSyncStatus('✅ เชื่อมต่อและซิงค์ข้อมูลจาก Google Sheets ล่าสุดแล้ว');
+      } catch (err) {
+        errEl.textContent = `⚠️ ${err.message || 'รหัสผ่านไม่ถูกต้อง ไม่ได้รับอนุญาตให้เข้าถึงระบบ'}`;
+        errEl.classList.remove('hidden-el');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'เข้าสู่ระบบ';
+      }
+    }
+
+    function logout() {
+      accessKey = '';
+      records = [];
+      $('mainApp').classList.add('hidden-el');
+      $('lockScreen').classList.remove('hidden-el');
+      $('passcodeInput').value = '';
+      $('passcodeInput').focus();
+    }
+
+    async function refreshFromCloud() {
+      const btn = $('refreshBtn');
+      btn.disabled = true;
+      btn.textContent = '⏳ กำลังโหลด...';
+      try {
+        const data = await callCloudApi(accessKey, { action: 'list' });
+        records = Array.isArray(data.records) ? data.records : [];
+        if (data.catalog && Object.keys(data.catalog).length > 0) {
+          issueCatalog = { ...INITIAL_ISSUE_CATALOG, ...data.catalog };
+        }
+        populateMonthFilter($('filterMonth').value);
+        renderAll();
+        showSyncStatus('✅ ดึงข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว');
+      } catch (err) {
+        showSyncStatus(`⚠️ โหลดข้อมูลไม่สำเร็จ: ${err.message}`, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔄 รีเฟรช';
+      }
+    }
+
+    // ========================================================================
+    // TAB SWITCHING & FILTERING
+    // ========================================================================
+    function switchTab(tab) {
+      activeTab = tab;
+      ['dashboard', 'add', 'logs', 'catalog'].forEach((t) => {
+        $(`tab-${t}`).classList.toggle('hidden-el', t !== tab);
+      });
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        const isActive = btn.dataset.tab === tab;
+        btn.className = `tab-btn px-4 py-2.5 text-sm font-medium rounded-t-lg whitespace-nowrap transition ${
+          isActive ? 'bg-slate-50 text-slate-900' : 'text-slate-300 hover:text-white hover:bg-slate-800'
+        }`;
+      });
+
+      $('globalFilterBar').classList.toggle('hidden-el', tab !== 'dashboard' && tab !== 'logs');
+      renderAll();
+    }
+
+    function populateMonthFilter(keepVal) {
+      const months = new Set(records.map((r) => (r.date || '').slice(0, 7)).filter(Boolean));
+      months.add(todayStr().slice(0, 7));
+      const sorted = Array.from(months).sort().reverse();
+      $('filterMonth').innerHTML =
+        `<option value="ALL">ทุกเดือนทั้งหมด</option>` +
+        sorted.map((m) => `<option value="${m}">ประจำเดือน ${formatThaiMonth(m)} (${m})</option>`).join('');
+      if (keepVal && (keepVal === 'ALL' || sorted.includes(keepVal))) {
+        $('filterMonth').value = keepVal;
+      } else {
+        $('filterMonth').value = sorted[0] || 'ALL';
+      }
+    }
+
+    function getScopedRecords() {
+      const scheme = $('filterScheme').value;
+      const dept = $('filterDepartment').value;
+      return records.filter((r) => {
+        const matchS = scheme === 'ALL' || r.schemeId === scheme;
+        const matchD = dept === 'ALL' || (r.department || 'ไม่ระบุจุดบริการ') === dept;
+        return matchS && matchD;
+      });
+    }
+
+    function getDashboardRecords() {
+      const month = $('filterMonth').value;
+      return getScopedRecords().filter((r) => month === 'ALL' || (r.date || '').startsWith(month));
+    }
+
+    function renderAll() {
+      $('totalRecordsCount').textContent = records.length;
+      if (activeTab === 'dashboard') renderDashboard();
+      if (activeTab === 'logs') renderLogsTable();
+      if (activeTab === 'catalog') renderCatalogTab();
+    }
+
+    // ========================================================================
+    // RENDER DASHBOARD & CHARTS
+    // ========================================================================
+    function renderDashboard() {
+      const list = getDashboardRecords();
+      const scoped = getScopedRecords();
+      const month = $('filterMonth').value;
+
+      const totalCount = list.length;
+      const totalAmount = list.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      const resolvedCount = list.filter((r) => r.status === 'แก้ไขแล้ว').length;
+      const pendingCount = totalCount - resolvedCount;
+      const rate = totalCount > 0 ? Math.round((resolvedCount / totalCount) * 100) : 0;
+
+      $('kpiTotal').textContent = totalCount.toLocaleString();
+      $('kpiPeriod').textContent = `รอบข้อมูล: ${month === 'ALL' ? 'ทั้งหมด' : formatThaiMonth(month)}`;
+      $('kpiAmount').textContent = totalAmount.toLocaleString();
+      $('kpiRate').textContent = rate;
+      $('kpiResolvedSub').textContent = `แก้ไขแล้ว ${resolvedCount} จาก ${totalCount} เคส`;
+      $('kpiPending').textContent = pendingCount.toLocaleString();
+
+      // 1. 12-Month Trend Data
+      const anchor = month !== 'ALL' ? month : todayStr().slice(0, 7);
+      const [endY, endM] = anchor.split('-').map(Number);
+      const trendData = [];
+      const trendMap = {};
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(endY, endM - 1 - i, 1);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const item = { key, label: formatThaiMonth(key), count: 0, amount: 0 };
+        trendData.push(item);
+        trendMap[key] = item;
+      }
+      scoped.forEach((r) => {
+        const k = (r.date || '').slice(0, 7);
+        if (trendMap[k]) {
+          trendMap[k].count += 1;
+          trendMap[k].amount += Number(r.amount) || 0;
+        }
+      });
+
+      if (charts.trend) charts.trend.destroy();
+      charts.trend = new Chart($('trendChartCanvas'), {
+        data: {
+          labels: trendData.map((d) => d.label),
+          datasets: [
+            {
+              type: 'bar',
+              label: 'จำนวนปัญหา (เคส)',
+              data: trendData.map((d) => d.count),
+              backgroundColor: '#0284c7',
+              borderRadius: 5,
+              yAxisID: 'y'
+            },
+            {
+              type: 'line',
+              label: 'มูลค่าผลกระทบ (บาท)',
+              data: trendData.map((d) => d.amount),
+              borderColor: '#e11d48',
+              backgroundColor: '#e11d48',
+              borderWidth: 2.5,
+              tension: 0.25,
+              yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          scales: {
+            y: { beginAtZero: true, ticks: { stepSize: 1 } },
+            y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+
+      // 2. Scheme Bar Chart
+      const byScheme = SCHEMES.map((s) => {
+        const items = list.filter((r) => r.schemeId === s.id);
+        return {
+          name: s.short,
+          fullName: s.name,
+          count: items.length,
+          amount: items.reduce((sum, r) => sum + (Number(r.amount) || 0), 0),
+          color: s.color
+        };
+      }).sort((a, b) => b.count - a.count);
+
+      if (charts.scheme) charts.scheme.destroy();
+      charts.scheme = new Chart($('schemeChartCanvas'), {
+        type: 'bar',
+        data: {
+          labels: byScheme.map((s) => s.name),
+          datasets: [{
+            label: 'จำนวนเคส',
+            data: byScheme.map((s) => s.count),
+            backgroundColor: byScheme.map((s) => s.color),
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+      });
+
+      // 3. Status Doughnut Chart
+      const byStatus = Object.keys(STATUS_COLORS).map((st) => ({
+        name: st,
+        value: list.filter((r) => r.status === st).length,
+        color: STATUS_COLORS[st].color
+      })).filter((x) => x.value > 0);
+
+      if (charts.status) charts.status.destroy();
+      if (byStatus.length === 0) {
+        $('statusChartCanvas').classList.add('hidden-el');
+        $('statusEmptyMsg').classList.remove('hidden-el');
+      } else {
+        $('statusChartCanvas').classList.remove('hidden-el');
+        $('statusEmptyMsg').classList.add('hidden-el');
+        charts.status = new Chart($('statusChartCanvas'), {
+          type: 'doughnut',
+          data: {
+            labels: byStatus.map((x) => x.name),
+            datasets: [{ data: byStatus.map((x) => x.value), backgroundColor: byStatus.map((x) => x.color) }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            cutout: '60%',
+            plugins: { legend: { position: 'bottom' } }
+          }
+        });
+      }
+
+      // 4. Department Breakdown
+      const deptMap = {};
+      list.forEach((r) => {
+        const d = r.department || 'ไม่ระบุจุดบริการ';
+        if (!deptMap[d]) deptMap[d] = { name: d, count: 0, amount: 0 };
+        deptMap[d].count += 1;
+        deptMap[d].amount += Number(r.amount) || 0;
+      });
+      const byDept = Object.values(deptMap).sort((a, b) => b.count - a.count || b.amount - a.amount);
+
+      $('deptBreakdownList').innerHTML = byDept.length === 0
+        ? `<p class="text-slate-400 text-sm py-6 text-center">ยังไม่มีข้อมูล</p>`
+        : byDept.slice(0, 6).map((d) => {
+            const pct = totalCount > 0 ? Math.round((d.count / totalCount) * 100) : 0;
+            return `
+              <div class="text-sm">
+                <div class="flex justify-between gap-2 mb-1">
+                  <span class="text-slate-700 font-medium truncate" title="${esc(d.name)}">${esc(d.name)}</span>
+                  <span class="shrink-0 text-xs font-semibold text-indigo-700">${d.count} เคส (${pct}%)</span>
+                </div>
+                <div class="w-full bg-slate-100 rounded-full h-2">
+                  <div class="bg-indigo-500 h-2 rounded-full" style="width:${pct}%"></div>
+                </div>
+                <div class="text-right text-[11px] text-slate-400 mt-0.5">${d.amount.toLocaleString()} บาท</div>
+              </div>`;
+          }).join('');
+
+      // 5. Top 5 Issues
+      const issueMap = {};
+      list.forEach((r) => {
+        if (!issueMap[r.issue]) issueMap[r.issue] = { issue: r.issue, count: 0, amount: 0 };
+        issueMap[r.issue].count += 1;
+        issueMap[r.issue].amount += Number(r.amount) || 0;
+      });
+      const topIssues = Object.values(issueMap).sort((a, b) => b.count - a.count || b.amount - a.amount).slice(0, 5);
+
+      $('topIssuesList').innerHTML = topIssues.length === 0
+        ? `<p class="text-slate-400 text-sm py-6 text-center">ยังไม่มีข้อมูลปัญหาในรอบนี้</p>`
+        : topIssues.map((it, idx) => {
+            const pct = totalCount > 0 ? Math.round((it.count / totalCount) * 100) : 0;
+            return `
+              <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
+                <div class="flex justify-between items-start gap-2 text-xs">
+                  <span class="font-medium text-slate-800 leading-snug">${idx + 1}. ${esc(it.issue)}</span>
+                  <span class="shrink-0 font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded">${it.count} (${pct}%)</span>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-1 text-right">ผลกระทบ: ${it.amount.toLocaleString()} บาท</div>
+              </div>`;
+          }).join('');
+
+      // 6. Auto Executive Summary
+      const topScheme = byScheme[0];
+      const topDept = byDept[0];
+      const topIssue = topIssues[0];
+      const monthLabel = month === 'ALL' ? 'ทั้งหมด' : `${formatThaiMonth(month)} (${month})`;
+
+      const summary = [
+        `📊 รายงานสรุปปัญหาการเรียกเก็บค่ารักษาพยาบาล`,
+        `🏥 หน่วยงาน: ${APP_CONFIG.unitName} (${APP_CONFIG.unitCode})`,
+        `📅 รอบข้อมูล: ${monthLabel}`,
+        `• จำนวนปัญหาที่พบทั้งหมด: ${totalCount} เคส`,
+        `• มูลค่าผลกระทบทางการเงิน: ${totalAmount.toLocaleString()} บาท`,
+        `• สถานะการแก้ไข: แก้ไขแล้ว ${resolvedCount} เคส (${rate}%) | คงค้าง ${pendingCount} เคส`,
+        topScheme && topScheme.count > 0 ? `• สิทธิ์ที่พบปัญหามากที่สุด: ${topScheme.fullName} (${topScheme.count} เคส / ${topScheme.amount.toLocaleString()} บาท)` : '',
+        topDept ? `• จุดบริการ/กระบวนการที่พบประเด็นมากที่สุด: ${topDept.name} (${topDept.count} เคส)` : '',
+        topIssue ? `• ปัญหาอันดับ 1: ${topIssue.issue} (${topIssue.count} เคส)` : ''
+      ].filter(Boolean).join('\n');
+
+      $('execSummaryBox').textContent = summary;
+    }
+
+    function copySummary() {
+      navigator.clipboard?.writeText($('execSummaryBox').textContent);
+      const btn = $('copySummaryBtn');
+      btn.textContent = '✅ คัดลอกข้อความแล้ว!';
+      setTimeout(() => (btn.textContent = '📋 คัดลอกสรุปส่งรายงาน (LINE / เอกสาร)'), 2000);
+    }
+
+    // ========================================================================
+    // พิมพ์รายงาน A4 เสนอผู้บริหาร (จัดสัดส่วนพอดี 1 หน้า A4 อัตโนมัติ)
+    // ========================================================================
+    function printA4Report() {
+      renderDashboard();
+
+      const list = getDashboardRecords();
+      const monthVal = $('filterMonth').value;
+      const schemeVal = $('filterScheme').value;
+      const deptVal = $('filterDepartment').value;
+
+      const totalCount = list.length;
+      const totalAmount = list.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      const resolvedItems = list.filter((r) => r.status === 'แก้ไขแล้ว');
+      const resolvedCount = resolvedItems.length;
+      const resolvedAmount = resolvedItems.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      const pendingItems = list.filter((r) => r.status !== 'แก้ไขแล้ว');
+      const pendingCount = pendingItems.length;
+      const pendingAmount = totalAmount - resolvedAmount;
+      const rate = totalCount > 0 ? Math.round((resolvedCount / totalCount) * 100) : 0;
+
+      const schemeRows = SCHEMES.map((s) => {
+        const items = list.filter((r) => r.schemeId === s.id);
+        const resolved = items.filter((r) => r.status === 'แก้ไขแล้ว').length;
+        const pending = items.length - resolved;
+        const amount = items.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+        const pct = totalCount > 0 ? ((items.length / totalCount) * 100).toFixed(1) : '0.0';
+        return { name: s.name, count: items.length, pct, resolved, pending, amount };
+      }).sort((a, b) => b.count - a.count || b.amount - a.amount);
+
+      const deptMap = {};
+      list.forEach((r) => {
+        const d = r.department || 'ไม่ระบุจุดบริการ';
+        if (!deptMap[d]) deptMap[d] = { name: d, count: 0, amount: 0 };
+        deptMap[d].count += 1;
+        deptMap[d].amount += Number(r.amount) || 0;
+      });
+      const deptRows = Object.values(deptMap).sort((a, b) => b.count - a.count || b.amount - a.amount);
+
+      const issueMap = {};
+      list.forEach((r) => {
+        if (!issueMap[r.issue]) issueMap[r.issue] = { issue: r.issue, count: 0, amount: 0 };
+        issueMap[r.issue].count += 1;
+        issueMap[r.issue].amount += Number(r.amount) || 0;
+      });
+      const top5Rows = Object.values(issueMap).sort((a, b) => b.count - a.count || b.amount - a.amount).slice(0, 5);
+
+      const trendImg = charts.trend ? charts.trend.toBase64Image() : '';
+      const schemeImg = charts.scheme ? charts.scheme.toBase64Image() : '';
+
+      const scopeSchemeLabel = schemeVal === 'ALL' ? 'ทุกสิทธิ์การรักษา (10 สิทธิ์)' : getScheme(schemeVal).name;
+      const scopeDeptLabel = deptVal === 'ALL' ? 'ทุกแผนก / จุดบริการ' : deptVal;
+
+      const html = `
+        <div class="text-[11px] leading-tight text-slate-900">
+          <!-- หัวเอกสารทางการ -->
+          <div class="border-b-2 border-slate-900 pb-2 mb-2.5 flex justify-between items-start gap-3">
+            <div>
+              <div class="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">
+                เอกสารสรุปผลการดำเนินงานเสนอผู้บริหาร
+              </div>
+              <h1 class="text-base font-bold text-slate-900 mt-0.5">
+                รายงานผลการตรวจจับและวิเคราะห์ปัญหาการเรียกเก็บค่ารักษาพยาบาล
+              </h1>
+              <div class="text-[11px] text-slate-700 mt-0.5">
+                <strong>หน่วยงาน:</strong> ${esc(APP_CONFIG.unitName)} (${esc(APP_CONFIG.unitCode)})
+              </div>
+            </div>
+            <div class="text-right text-[10px] text-slate-600 shrink-0 bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5">
+              <div><strong>รอบข้อมูล:</strong> ${esc(formatThaiMonthLong(monthVal))}</div>
+              <div><strong>ขอบเขตสิทธิ์:</strong> ${esc(scopeSchemeLabel)}</div>
+              <div><strong>จุดบริการ:</strong> ${esc(scopeDeptLabel)}</div>
+              <div><strong>วันที่พิมพ์:</strong> ${esc(formatThaiFullDate())}</div>
+            </div>
+          </div>
+
+          <!-- ส่วนที่ 1: สรุปภาพรวมตัวชี้วัดสำคัญ -->
+          <div class="mb-2.5 print-avoid-break">
+            <h2 class="text-[11px] font-bold bg-slate-100 border-l-4 border-slate-800 px-2 py-0.5 mb-1.5">
+              1. สรุปภาพรวมตัวชี้วัดสำคัญ (Executive Summary KPIs)
+            </h2>
+            <div class="grid grid-cols-4 gap-2">
+              <div class="border border-slate-300 rounded p-1.5 text-center">
+                <div class="text-[10px] text-slate-500">ปัญหาที่พบทั้งหมด</div>
+                <div class="text-lg font-bold text-slate-900">${totalCount.toLocaleString()} <span class="text-[10px] font-normal">เคส</span></div>
+              </div>
+              <div class="border border-slate-300 rounded p-1.5 text-center">
+                <div class="text-[10px] text-slate-500">มูลค่าผลกระทบรวม</div>
+                <div class="text-lg font-bold text-rose-700">${totalAmount.toLocaleString()} <span class="text-[10px] font-normal">บาท</span></div>
+              </div>
+              <div class="border border-slate-300 rounded p-1.5 text-center">
+                <div class="text-[10px] text-slate-500">แก้ไขแล้วเสร็จ (${rate}%)</div>
+                <div class="text-lg font-bold text-emerald-700">${resolvedCount.toLocaleString()} <span class="text-[10px] font-normal">เคส</span></div>
+                <div class="text-[9px] text-slate-500">มูลค่า ${resolvedAmount.toLocaleString()} บาท</div>
+              </div>
+              <div class="border border-slate-300 rounded p-1.5 text-center">
+                <div class="text-[10px] text-slate-500">คงค้าง / รอดำเนินการ</div>
+                <div class="text-lg font-bold text-amber-700">${pendingCount.toLocaleString()} <span class="text-[10px] font-normal">เคส</span></div>
+                <div class="text-[9px] text-slate-500">มูลค่า ${pendingAmount.toLocaleString()} บาท</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ภาพกราฟเปรียบเทียบ -->
+          ${(trendImg || schemeImg) ? `
+          <div class="mb-2.5 grid grid-cols-2 gap-2.5 print-avoid-break">
+            ${trendImg ? `
+            <div class="border border-slate-300 rounded p-1.5">
+              <div class="text-[10px] font-bold text-slate-700 mb-0.5 text-center">แนวโน้มปัญหาและมูลค่าผลกระทบย้อนหลัง 12 เดือน</div>
+              <img src="${trendImg}" class="w-full h-24 object-contain" />
+            </div>` : ''}
+            ${schemeImg ? `
+            <div class="border border-slate-300 rounded p-1.5">
+              <div class="text-[10px] font-bold text-slate-700 mb-0.5 text-center">สัดส่วนจำนวนปัญหาแยกตามสิทธิ์การรักษา</div>
+              <img src="${schemeImg}" class="w-full h-24 object-contain" />
+            </div>` : ''}
+          </div>` : ''}
+
+          <!-- ส่วนที่ 2: ตารางสรุปแยกตามสิทธิ์การรักษา -->
+          <div class="mb-2.5 print-avoid-break">
+            <h2 class="text-[11px] font-bold bg-slate-100 border-l-4 border-slate-800 px-2 py-0.5 mb-1.5">
+              2. ตารางสรุปปัญหาการเรียกเก็บแยกตามสิทธิ์การรักษา (10 สิทธิ์)
+            </h2>
+            <table class="w-full border-collapse border border-slate-300 text-[10px]">
+              <thead>
+                <tr class="bg-slate-100 text-slate-800">
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-center w-9">ลำดับ</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-left">สิทธิ์การรักษาพยาบาล</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-right w-14">จำนวนเคส</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-right w-14">ร้อยละ</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-right w-14">แก้ไขแล้ว</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-right w-14">คงค้าง</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-right w-24">มูลค่าผลกระทบ (บาท)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${schemeRows.map((r, i) => `
+                  <tr>
+                    <td class="border border-slate-300 px-1.5 py-0.5 text-center">${i + 1}</td>
+                    <td class="border border-slate-300 px-1.5 py-0.5 font-medium">${esc(r.name)}</td>
+                    <td class="border border-slate-300 px-1.5 py-0.5 text-right">${r.count.toLocaleString()}</td>
+                    <td class="border border-slate-300 px-1.5 py-0.5 text-right">${r.pct}%</td>
+                    <td class="border border-slate-300 px-1.5 py-0.5 text-right text-emerald-700">${r.resolved.toLocaleString()}</td>
+                    <td class="border border-slate-300 px-1.5 py-0.5 text-right ${r.pending > 0 ? 'text-amber-700 font-semibold' : ''}">${r.pending.toLocaleString()}</td>
+                    <td class="border border-slate-300 px-1.5 py-0.5 text-right font-medium">${r.amount.toLocaleString()}</td>
+                  </tr>`).join('')}
+                <tr class="bg-slate-100 font-bold">
+                  <td colspan="2" class="border border-slate-300 px-1.5 py-0.5 text-right">รวมทั้งสิ้น</td>
+                  <td class="border border-slate-300 px-1.5 py-0.5 text-right">${totalCount.toLocaleString()}</td>
+                  <td class="border border-slate-300 px-1.5 py-0.5 text-right">100.0%</td>
+                  <td class="border border-slate-300 px-1.5 py-0.5 text-right text-emerald-700">${resolvedCount.toLocaleString()}</td>
+                  <td class="border border-slate-300 px-1.5 py-0.5 text-right text-amber-700">${pendingCount.toLocaleString()}</td>
+                  <td class="border border-slate-300 px-1.5 py-0.5 text-right text-rose-700">${totalAmount.toLocaleString()}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- ส่วนที่ 3: ตารางแยกตามจุดบริการ และ Top 5 ปัญหาหลัก -->
+          <div class="grid grid-cols-2 gap-2.5 mb-2.5 print-avoid-break">
+            <div>
+              <h2 class="text-[11px] font-bold bg-slate-100 border-l-4 border-slate-800 px-2 py-0.5 mb-1.5">
+                3. แยกตามแผนก / จุดบริการที่เกี่ยวข้อง
+              </h2>
+              <table class="w-full border-collapse border border-slate-300 text-[10px]">
+                <thead>
+                  <tr class="bg-slate-100">
+                    <th class="border border-slate-300 px-1.5 py-0.5 text-left">แผนก / จุดบริการ</th>
+                    <th class="border border-slate-300 px-1.5 py-0.5 text-right w-12">เคส</th>
+                    <th class="border border-slate-300 px-1.5 py-0.5 text-right w-20">มูลค่า (บาท)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${deptRows.length === 0
+                    ? `<tr><td colspan="3" class="border border-slate-300 px-1.5 py-2 text-center text-slate-400">ไม่มีข้อมูล</td></tr>`
+                    : deptRows.slice(0, 6).map((d) => `
+                      <tr>
+                        <td class="border border-slate-300 px-1.5 py-0.5">${esc(d.name)}</td>
+                        <td class="border border-slate-300 px-1.5 py-0.5 text-right font-medium">${d.count}</td>
+                        <td class="border border-slate-300 px-1.5 py-0.5 text-right">${d.amount.toLocaleString()}</td>
+                      </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <h2 class="text-[11px] font-bold bg-slate-100 border-l-4 border-slate-800 px-2 py-0.5 mb-1.5">
+                4. 5 อันดับปัญหาที่พบบ่อยที่สุด (จุดคอขวด)
+              </h2>
+              <table class="w-full border-collapse border border-slate-300 text-[10px]">
+                <thead>
+                  <tr class="bg-slate-100">
+                    <th class="border border-slate-300 px-1.5 py-0.5 text-left">ประเด็นปัญหาที่พบ</th>
+                    <th class="border border-slate-300 px-1.5 py-0.5 text-right w-12">เคส</th>
+                    <th class="border border-slate-300 px-1.5 py-0.5 text-right w-20">มูลค่า (บาท)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${top5Rows.length === 0
+                    ? `<tr><td colspan="3" class="border border-slate-300 px-1.5 py-2 text-center text-slate-400">ไม่มีข้อมูล</td></tr>`
+                    : top5Rows.map((it, idx) => `
+                      <tr>
+                        <td class="border border-slate-300 px-1.5 py-0.5">${idx + 1}. ${esc(it.issue)}</td>
+                        <td class="border border-slate-300 px-1.5 py-0.5 text-right font-medium">${it.count}</td>
+                        <td class="border border-slate-300 px-1.5 py-0.5 text-right">${it.amount.toLocaleString()}</td>
+                      </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- ส่วนที่ 4: รายการเคสคงค้างที่ต้องติดตาม -->
+          <div class="mb-3 print-avoid-break">
+            <h2 class="text-[11px] font-bold bg-slate-100 border-l-4 border-slate-800 px-2 py-0.5 mb-1.5">
+              5. รายการเคสคงค้าง / อยู่ระหว่างดำเนินการ (${pendingCount} เคส${pendingCount > 5 ? ' — แสดง 5 รายการล่าสุด' : ''})
+            </h2>
+            <table class="w-full border-collapse border border-slate-300 text-[9.5px]">
+              <thead>
+                <tr class="bg-slate-100">
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-left w-18">วันที่</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-left w-18">HN</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-left w-22">สิทธิ์</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-left">ปัญหาที่พบ & แนวทางดำเนินการ</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-right w-18">มูลค่า (บาท)</th>
+                  <th class="border border-slate-300 px-1.5 py-0.5 text-center w-22">สถานะ</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${pendingItems.length === 0
+                  ? `<tr><td colspan="6" class="border border-slate-300 px-1.5 py-2 text-center text-emerald-700 font-medium">ไม่มีเคสคงค้างในรอบข้อมูลนี้ (แก้ไขครบ 100%)</td></tr>`
+                  : pendingItems.slice(0, 5).map((r) => `
+                    <tr>
+                      <td class="border border-slate-300 px-1.5 py-0.5 whitespace-nowrap">${esc(r.date)}</td>
+                      <td class="border border-slate-300 px-1.5 py-0.5 whitespace-nowrap">${esc(r.hn)}</td>
+                      <td class="border border-slate-300 px-1.5 py-0.5 whitespace-nowrap">${esc(getScheme(r.schemeId).short)}</td>
+                      <td class="border border-slate-300 px-1.5 py-0.5">
+                        ${esc(r.issue)}${r.note ? ` <span class="text-slate-500">(${esc(r.note)})</span>` : ''}
+                      </td>
+                      <td class="border border-slate-300 px-1.5 py-0.5 text-right">${Number(r.amount || 0).toLocaleString()}</td>
+                      <td class="border border-slate-300 px-1.5 py-0.5 text-center font-medium">${esc(r.status)}</td>
+                    </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <!-- ส่วนที่ 5: ช่องลงนามเสนอผู้บริหาร -->
+          <div class="grid grid-cols-2 gap-4 pt-2 border-t border-slate-300 text-[11px] print-avoid-break">
+            <div class="border border-slate-300 rounded p-2.5 text-center">
+              <div class="font-semibold text-slate-700 mb-6">ผู้จัดทำรายงาน / ผู้ตรวจสอบ</div>
+              <div>ลงชื่อ ....................................................................</div>
+              <div class="mt-0.5">( .................................................................... )</div>
+              <div class="text-[10px] text-slate-600 mt-0.5">${esc(APP_CONFIG.unitName)}</div>
+              <div class="text-[10px] text-slate-500">วันที่ ........../........../..........</div>
+            </div>
+
+            <div class="border border-slate-300 rounded p-2.5 text-center">
+              <div class="font-semibold text-slate-700 mb-1.5">ความเห็นผู้บริหาร / ผู้อำนวยการ</div>
+              <div class="text-[10px] text-slate-700 mb-3">
+                ☐ ทราบ &nbsp;&nbsp;&nbsp; ☐ อนุมัติดำเนินการตามเสนอ &nbsp;&nbsp;&nbsp; ☐ อื่นๆ ......................
+              </div>
+              <div>ลงชื่อ ....................................................................</div>
+              <div class="mt-0.5">( .................................................................... )</div>
+              <div class="text-[10px] text-slate-600 mt-0.5">ผู้อำนวยการ / ผู้บังคับบัญชา</div>
+              <div class="text-[10px] text-slate-500">วันที่ ........../........../..........</div>
+            </div>
+          </div>
+
+          <!-- ท้ายกระดาษ A4 -->
+          <div class="mt-2.5 pt-1.5 border-t border-slate-200 flex justify-between items-center text-[9.5px] text-slate-400">
+            <span>ระบบตรวจจับและวิเคราะห์ปัญหาการเรียกเก็บค่ารักษาพยาบาล v3.2 (${esc(APP_CONFIG.unitCode)})</span>
+            <span>พัฒนาและออกแบบระบบโดย: <strong class="text-slate-600">${esc(APP_CONFIG.developerCredit)}</strong></span>
+          </div>
+        </div>
+      `;
+
+      $('printReportArea').innerHTML = html;
+      setTimeout(() => window.print(), 150);
+    }
+
+    // ========================================================================
+    // SEARCHABLE ISSUE DROPDOWN & ADD RECORD
+    // ========================================================================
+    function onFormSchemeChange() {
+      $('issueSearchInput').value = '';
+      renderIssueDropdown();
+    }
+
+    function openIssueDropdown() {
+      renderIssueDropdown();
+      $('issueDropdownMenu').classList.remove('hidden-el');
+    }
+
+    function toggleIssueDropdown() {
+      const menu = $('issueDropdownMenu');
+      if (menu.classList.contains('hidden-el')) openIssueDropdown();
+      else menu.classList.add('hidden-el');
+    }
+
+    function clearIssueInput() {
+      $('issueSearchInput').value = '';
+      renderIssueDropdown();
+    }
+
+    function renderIssueDropdown() {
+      const q = $('issueSearchInput').value.trim().toLowerCase();
+      const searchAll = $('searchAllSchemes').checked;
+      const schemeId = $('formScheme').value;
+      let options = [];
+
+      if (searchAll) {
+        SCHEMES.forEach((s) => {
+          (issueCatalog[s.id] || []).forEach((text) => options.push({ schemeId: s.id, short: s.short, text }));
+        });
+      } else {
+        const s = getScheme(schemeId);
+        (issueCatalog[schemeId] || []).forEach((text) => options.push({ schemeId, short: s.short, text }));
+      }
+
+      if (q) {
+        options = options.filter((o) => o.text.toLowerCase().includes(q) || o.short.toLowerCase().includes(q));
+      }
+
+      const menu = $('issueDropdownMenu');
+      if (options.length === 0) {
+        menu.innerHTML = `<div class="p-3 text-sm text-slate-500">ไม่พบในรายการตั้งต้น — สามารถใช้ข้อความที่พิมพ์นี้บันทึกเป็นปัญหาใหม่ได้ทันที</div>`;
+      } else {
+        menu.innerHTML = options.map((o, i) => `
+          <button type="button" data-idx="${i}" class="dropdown-opt w-full text-left px-3 py-2.5 text-sm hover:bg-sky-50 border-b border-slate-100 last:border-0 flex items-start justify-between gap-2">
+            <span class="text-slate-800">${esc(o.text)}</span>
+            ${searchAll ? `<span class="shrink-0 text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">${esc(o.short)}</span>` : ''}
+          </button>`).join('');
+
+        menu.querySelectorAll('.dropdown-opt').forEach((btn, idx) => {
+          btn.addEventListener('click', () => {
+            const chosen = options[idx];
+            $('issueSearchInput').value = chosen.text;
+            if (searchAll) $('formScheme').value = chosen.schemeId;
+            menu.classList.add('hidden-el');
+          });
+        });
+      }
+    }
+
+    async function handleAddRecord(e) {
+      e.preventDefault();
+      const issue = $('issueSearchInput').value.trim();
+      if (!issue) {
+        alert('กรุณาเลือกหรือพิมพ์ปัญหาที่พบก่อนบันทึก');
+        return;
+      }
+
+      const newRec = {
+        id: `REC-${Date.now().toString().slice(-6)}`,
+        date: $('formDate').value,
+        schemeId: $('formScheme').value,
+        department: $('formDepartment').value,
+        issue,
+        channel: $('formChannel').value,
+        hn: $('formHn').value.trim() || '-',
+        amount: Number($('formAmount').value) || 0,
+        status: $('formStatus').value,
+        note: $('formNote').value.trim()
+      };
+
+      const btn = $('submitRecordBtn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึกลง Google Sheets...';
+
+      try {
+        await callCloudApi(accessKey, { action: 'add', record: newRec });
+        records.unshift(newRec);
+        populateMonthFilter(newRec.date.slice(0, 7));
+        $('issueSearchInput').value = '';
+        $('formHn').value = '';
+        $('formAmount').value = '';
+        $('formNote').value = '';
+        $('saveSuccessAlert').classList.remove('hidden-el');
+        setTimeout(() => $('saveSuccessAlert').classList.add('hidden-el'), 3000);
+        $('totalRecordsCount').textContent = records.length;
+      } catch (err) {
+        alert(`ไม่สามารถบันทึกข้อมูลได้: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'บันทึกข้อมูลปัญหา';
+      }
+    }
+
+    // ========================================================================
+    // LOGS TABLE (ไม่มีปุ่มลบรายการ)
+    // ========================================================================
+    function getFilteredTableRecords() {
+      const q = $('tableSearchInput').value.trim().toLowerCase();
+      const st = $('filterStatus').value;
+      return getDashboardRecords().filter((r) => {
+        if (st !== 'ALL' && r.status !== st) return false;
+        if (!q) return true;
+        const scName = getScheme(r.schemeId).name.toLowerCase();
+        return (
+          (r.issue || '').toLowerCase().includes(q) ||
+          (r.hn || '').toLowerCase().includes(q) ||
+          (r.note || '').toLowerCase().includes(q) ||
+          (r.department || '').toLowerCase().includes(q) ||
+          (r.channel || '').toLowerCase().includes(q) ||
+          scName.includes(q)
+        );
+      });
+    }
+
+    function renderLogsTable() {
+      const list = getFilteredTableRecords();
+      const tbody = $('logsTableBody');
+
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-10 text-center text-slate-400">ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map((r) => {
+        const sc = getScheme(r.schemeId);
+        const stCfg = STATUS_COLORS[r.status] || { cls: 'bg-slate-100' };
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 whitespace-nowrap">
+              <div class="font-medium text-slate-800">${esc(r.date)}</div>
+              <div class="text-xs text-slate-500">HN: ${esc(r.hn)}</div>
+            </td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <span class="inline-block px-2.5 py-1 rounded-full text-xs font-medium text-white" style="background:${sc.color}">${esc(sc.short)}</span>
+              <div class="text-xs text-slate-400 mt-1">${esc(r.channel)}</div>
+            </td>
+            <td class="px-4 py-3 text-xs text-slate-700 font-medium whitespace-nowrap">${esc(r.department || 'ไม่ระบุจุดบริการ')}</td>
+            <td class="px-4 py-3 max-w-md">
+              <div class="font-medium text-slate-800">${esc(r.issue)}</div>
+              ${r.note ? `<div class="text-xs text-slate-500 mt-0.5">หมายเหตุ: ${esc(r.note)}</div>` : ''}
+            </td>
+            <td class="px-4 py-3 text-right font-medium whitespace-nowrap">${Number(r.amount || 0).toLocaleString()}</td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <select onchange="updateRecordStatus('${esc(r.id)}', this.value)" class="text-xs font-medium px-2.5 py-1 rounded-lg border cursor-pointer ${stCfg.cls}">
+                ${Object.keys(STATUS_COLORS).map((st) => `<option value="${st}" class="bg-white text-slate-800" ${r.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+              </select>
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    async function updateRecordStatus(id, newStatus) {
+      const idx = records.findIndex((r) => r.id === id);
+      if (idx === -1) return;
+      const oldStatus = records[idx].status;
+      records[idx].status = newStatus;
+      renderLogsTable();
+      try {
+        await callCloudApi(accessKey, { action: 'update', id, status: newStatus });
+        showSyncStatus('✅ อัปเดตสถานะลง Google Sheets แล้ว');
+      } catch (err) {
+        records[idx].status = oldStatus;
+        renderLogsTable();
+        alert(`อัปเดตสถานะไม่สำเร็จ: ${err.message}`);
+      }
+    }
+
+    // ========================================================================
+    // CATALOG MANAGEMENT
+    // ========================================================================
+    function renderCatalogTab() {
+      $('catalogSchemeList').innerHTML = SCHEMES.map((s) => `
+        <button onclick="selectCatalogScheme('${s.id}')" class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition ${
+          manageScheme === s.id ? 'bg-sky-50 text-sky-700 font-semibold' : 'text-slate-600 hover:bg-slate-50'
+        }">
+          <span class="truncate">${esc(s.name)}</span>
+          <span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">${(issueCatalog[s.id] || []).length}</span>
+        </button>`).join('');
+
+      $('catalogTitle').textContent = `ฐานข้อมูลปัญหา: ${getScheme(manageScheme).name}`;
+      const list = issueCatalog[manageScheme] || [];
+      $('catalogItemsList').innerHTML = list.map((txt, idx) => `
+        <div class="flex items-center justify-between gap-3 p-3 bg-slate-50 rounded-lg border border-slate-100 text-sm">
+          <span class="text-slate-800">${idx + 1}. ${esc(txt)}</span>
+          <button onclick="deleteCatalogIssue(${idx})" class="text-slate-400 hover:text-rose-600 px-2 py-1 rounded shrink-0" title="ลบออกจาก Dropdown">🗑️</button>
+        </div>`).join('');
+    }
+
+    function selectCatalogScheme(id) {
+      manageScheme = id;
+      renderCatalogTab();
+    }
+
+    async function handleAddCatalogIssue(e) {
+      e.preventDefault();
+      const txt = $('newCatalogInput').value.trim();
+      if (!txt) return;
+      const cur = issueCatalog[manageScheme] || [];
+      if (cur.includes(txt)) {
+        alert('มีปัญหานี้อยู่ในรายการแล้ว');
+        return;
+      }
+      issueCatalog[manageScheme] = [txt, ...cur];
+      $('newCatalogInput').value = '';
+      renderCatalogTab();
+      try {
+        await callCloudApi(accessKey, { action: 'saveCatalog', catalog: issueCatalog });
+        showSyncStatus('✅ บันทึกฐานข้อมูลปัญหาลง Google Sheets แล้ว');
+      } catch (err) {
+        alert(`บันทึกฐานข้อมูลปัญหาไม่สำเร็จ: ${err.message}`);
+      }
+    }
+
+    async function deleteCatalogIssue(index) {
+      const cur = [...(issueCatalog[manageScheme] || [])];
+      cur.splice(index, 1);
+      issueCatalog[manageScheme] = cur;
+      renderCatalogTab();
+      try {
+        await callCloudApi(accessKey, { action: 'saveCatalog', catalog: issueCatalog });
+        showSyncStatus('✅ อัปเดตฐานข้อมูลปัญหาลง Google Sheets แล้ว');
+      } catch (err) {
+        alert(`อัปเดตฐานข้อมูลปัญหาไม่สำเร็จ: ${err.message}`);
+      }
+    }
+
+    // ========================================================================
+    // EXPORT & IMPORT
+    // ========================================================================
+    function exportCSV() {
+      const list = getFilteredTableRecords();
+      const headers = ['รหัสหน่วยงาน', 'รหัสเคส', 'วันที่', 'สิทธิ์การรักษา', 'แผนก/จุดบริการที่เกี่ยวข้อง', 'ปัญหาที่พบ', 'ระบบ/ช่องทาง', 'HN/อ้างอิง', 'มูลค่าผลกระทบ(บาท)', 'สถานะ', 'หมายเหตุ'];
+      const rows = list.map((r) => [
+        APP_CONFIG.unitCode,
+        r.id,
+        r.date,
+        getScheme(r.schemeId).name,
+        `"${(r.department || 'ไม่ระบุจุดบริการ').replace(/"/g, '""')}"`,
+        `"${(r.issue || '').replace(/"/g, '""')}"`,
+        `"${(r.channel || '').replace(/"/g, '""')}"`,
+        `"${(r.hn || '').replace(/"/g, '""')}"`,
+        r.amount,
+        r.status,
+        `"${(r.note || '').replace(/"/g, '""')}"`
+      ].join(','));
+      const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      downloadBlob(csv, 'text/csv;charset=utf-8;', `billing-issues-${APP_CONFIG.unitCode}-${$('filterMonth').value}.csv`);
+    }
+
+    function exportJSON() {
+      const payload = { version: '3.2-html', unitCode: APP_CONFIG.unitCode, records, issueCatalog, exportedAt: new Date().toISOString() };
+      downloadBlob(JSON.stringify(payload, null, 2), 'application/json', `billing-backup-${APP_CONFIG.unitCode}-${todayStr()}.json`);
+    }
+
+    function importJSON(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (data.issueCatalog && typeof data.issueCatalog === 'object') {
+            issueCatalog = { ...INITIAL_ISSUE_CATALOG, ...data.issueCatalog };
+            await callCloudApi(accessKey, { action: 'saveCatalog', catalog: issueCatalog });
+          }
+          alert('นำเข้าฐานข้อมูลปัญหาเรียบร้อยแล้ว');
+          renderAll();
+        } catch {
+          alert('ไฟล์ JSON ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function downloadBlob(content, type, filename) {
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>
